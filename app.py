@@ -21,37 +21,37 @@ st.set_page_config(
 
 #####################################################################
 
-#Cargamos los datos
-def read_csv_flexible(csv_name: str, zip_name: str):
-    # 1) Si existe el CSV normal, lo leemos
-    if os.path.exists(csv_name) and os.path.getsize(csv_name) > 0:
-        return pd.read_csv(csv_name, low_memory=False)
+def read_csv_from_zip(zip_path: str) -> pd.DataFrame:
+    if not os.path.exists(zip_path):
+        st.error(f"No existe el archivo {zip_path} en el repo.")
+        st.stop()
 
-    # 2) Si existe el ZIP, leemos el CSV directamente desde el ZIP (sin extraer)
-    if os.path.exists(zip_name):
-        with zipfile.ZipFile(zip_name, "r") as z:
-            # buscamos el CSV más grande (dataset real)
-            csv_members = [m for m in z.infolist() if m.filename.lower().endswith(".csv") and m.file_size > 0]
-            if not csv_members:
-                raise FileNotFoundError(f"No hay ningún .csv dentro de {zip_name}")
-            best = max(csv_members, key=lambda x: x.file_size)
+    with zipfile.ZipFile(zip_path, "r") as z:
+        infos = [i for i in z.infolist() if i.filename.lower().endswith(".csv")]
 
-            with z.open(best) as f:
-                data = f.read()
-                if len(data) == 0:
-                    raise ValueError(f"El CSV dentro de {zip_name} está vacío: {best.filename}")
-                return pd.read_csv(io.BytesIO(data), low_memory=False)
+        # DEBUG útil: ver qué hay dentro
+        if not infos:
+            st.error(f"{zip_path} NO contiene ningún .csv. Contenido: {z.namelist()[:50]}")
+            st.stop()
 
-    # 3) Si no hay ni CSV ni ZIP
-    raise FileNotFoundError(f"No encuentro {csv_name} ni {zip_name} en el repo")
+        # Elegimos el CSV más grande (normalmente el dataset real)
+        best = max(infos, key=lambda i: i.file_size)
+
+        if best.file_size == 0:
+            st.error(f"El CSV dentro de {zip_path} está vacío: {best.filename}")
+            st.stop()
+
+        with z.open(best) as f:
+            # Leemos directamente el CSV del zip (sin extraer a disco)
+            return pd.read_csv(f, low_memory=False)
 
 
 #@st.cache_data #sirve para que streamlit no lea de nuevo los csv cada vez que movemos algún filtro en la página (ganamos en velocidad)
 def load_data():
    
    
-    df1 = read_csv_flexible("parte_1.csv", "parte_1.zip")
-    df2 = read_csv_flexible("parte_2.csv", "parte_2.zip")
+    df1 = read_csv_from_zip("parte_1.zip")
+    df2 = read_csv_from_zip("parte_2.zip")
     df = pd.concat([df1, df2], ignore_index=True)
     
     #Hemos usado pandas para cargar los archivos csv y los pega
