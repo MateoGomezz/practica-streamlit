@@ -4,7 +4,7 @@ import plotly.express as px
 import streamlit as st
 import os
 import zipfile
-import shutil
+import io
 
 
 px.defaults.template = "plotly_white"
@@ -22,40 +22,36 @@ st.set_page_config(
 #####################################################################
 
 #Cargamos los datos
-def ensure_csv_from_zip(zip_name: str, csv_name: str) -> None:
-    # Si el CSV existe y tiene contenido, no hacemos nada
+def read_csv_flexible(csv_name: str, zip_name: str):
+    # 1) Si existe el CSV normal, lo leemos
     if os.path.exists(csv_name) and os.path.getsize(csv_name) > 0:
-        return
+        return pd.read_csv(csv_name, low_memory=False)
 
-    # Si existe pero está vacío, lo borramos para regenerarlo bien
-    if os.path.exists(csv_name) and os.path.getsize(csv_name) == 0:
-        os.remove(csv_name)
+    # 2) Si existe el ZIP, leemos el CSV directamente desde el ZIP (sin extraer)
+    if os.path.exists(zip_name):
+        with zipfile.ZipFile(zip_name, "r") as z:
+            # buscamos el CSV más grande (dataset real)
+            csv_members = [m for m in z.infolist() if m.filename.lower().endswith(".csv") and m.file_size > 0]
+            if not csv_members:
+                raise FileNotFoundError(f"No hay ningún .csv dentro de {zip_name}")
+            best = max(csv_members, key=lambda x: x.file_size)
 
-    if not os.path.exists(zip_name):
-        return
+            with z.open(best) as f:
+                data = f.read()
+                if len(data) == 0:
+                    raise ValueError(f"El CSV dentro de {zip_name} está vacío: {best.filename}")
+                return pd.read_csv(io.BytesIO(data), low_memory=False)
 
-    with zipfile.ZipFile(zip_name, "r") as z:
-        # buscamos el CSV "más grande" dentro del zip (por si hay varios)
-        csv_members = [m for m in z.infolist() if m.filename.lower().endswith(".csv") and m.file_size > 0]
-        if not csv_members:
-            return
+    # 3) Si no hay ni CSV ni ZIP
+    raise FileNotFoundError(f"No encuentro {csv_name} ni {zip_name} en el repo")
 
-        best = max(csv_members, key=lambda x: x.file_size)  # el más grande = el dataset real
-
-        # extraemos a un path temporal y luego copiamos como csv_name en raíz
-        extracted_path = z.extract(best.filename, ".")
-        with open(extracted_path, "rb") as src, open(csv_name, "wb") as dst:
-            shutil.copyfileobj(src, dst)
 
 #@st.cache_data #sirve para que streamlit no lea de nuevo los csv cada vez que movemos algún filtro en la página (ganamos en velocidad)
 def load_data():
    
    
-    ensure_csv_from_zip("parte_1.zip", "parte_1.csv")
-    ensure_csv_from_zip("parte_2.zip", "parte_2.csv")
-        
-    df1 = pd.read_csv("parte_1.csv", low_memory=False)
-    df2 = pd.read_csv("parte_2.csv", low_memory=False)
+    df1 = read_csv_flexible("parte_1.csv", "parte_1.zip")
+    df2 = read_csv_flexible("parte_2.csv", "parte_2.zip")
     df = pd.concat([df1, df2], ignore_index=True)
     
     #Hemos usado pandas para cargar los archivos csv y los pega
