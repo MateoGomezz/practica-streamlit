@@ -4,6 +4,7 @@ import plotly.express as px
 import streamlit as st
 import os
 import zipfile
+import shutil
 
 
 px.defaults.template = "plotly_white"
@@ -22,29 +23,31 @@ st.set_page_config(
 
 #Cargamos los datos
 def ensure_csv_from_zip(zip_name: str, csv_name: str) -> None:
-    # Si el CSV ya existe, no hacemos nada
-    if os.path.exists(csv_name):
+    # Si el CSV existe y tiene contenido, no hacemos nada
+    if os.path.exists(csv_name) and os.path.getsize(csv_name) > 0:
         return
 
-    # Si no existe el ZIP, no podemos crear el CSV
+    # Si existe pero está vacío, lo borramos para regenerarlo bien
+    if os.path.exists(csv_name) and os.path.getsize(csv_name) == 0:
+        os.remove(csv_name)
+
     if not os.path.exists(zip_name):
         return
 
-    # Abrimos el ZIP y buscamos un archivo que termine en .csv (aunque esté dentro de carpetas)
     with zipfile.ZipFile(zip_name, "r") as z:
-        members = [m for m in z.namelist() if m.lower().endswith(".csv")]
-        if not members:
+        # buscamos el CSV "más grande" dentro del zip (por si hay varios)
+        csv_members = [m for m in z.infolist() if m.filename.lower().endswith(".csv") and m.file_size > 0]
+        if not csv_members:
             return
 
-        # Cogemos el primer CSV del zip (normalmente solo hay uno)
-        member = members[0]
+        best = max(csv_members, key=lambda x: x.file_size)  # el más grande = el dataset real
 
-        # Extraemos ese miembro y lo copiamos/renombramos como csv_name en la raíz
-        extracted_path = z.extract(member, ".")  # puede quedar en subcarpetas
+        # extraemos a un path temporal y luego copiamos como csv_name en raíz
+        extracted_path = z.extract(best.filename, ".")
         with open(extracted_path, "rb") as src, open(csv_name, "wb") as dst:
             shutil.copyfileobj(src, dst)
 
-@st.cache_data #sirve para que streamlit no lea de nuevo los csv cada vez que movemos algún filtro en la página (ganamos en velocidad)
+#@st.cache_data #sirve para que streamlit no lea de nuevo los csv cada vez que movemos algún filtro en la página (ganamos en velocidad)
 def load_data():
    
    
