@@ -21,20 +21,35 @@ st.set_page_config(
 #####################################################################
 
 #Cargamos los datos
+def ensure_csv_from_zip(zip_name: str, csv_name: str) -> None:
+    # Si el CSV ya existe, no hacemos nada
+    if os.path.exists(csv_name):
+        return
 
+    # Si no existe el ZIP, no podemos crear el CSV
+    if not os.path.exists(zip_name):
+        return
+
+    # Abrimos el ZIP y buscamos un archivo que termine en .csv (aunque esté dentro de carpetas)
+    with zipfile.ZipFile(zip_name, "r") as z:
+        members = [m for m in z.namelist() if m.lower().endswith(".csv")]
+        if not members:
+            return
+
+        # Cogemos el primer CSV del zip (normalmente solo hay uno)
+        member = members[0]
+
+        # Extraemos ese miembro y lo copiamos/renombramos como csv_name en la raíz
+        extracted_path = z.extract(member, ".")  # puede quedar en subcarpetas
+        with open(extracted_path, "rb") as src, open(csv_name, "wb") as dst:
+            shutil.copyfileobj(src, dst)
 
 @st.cache_data #sirve para que streamlit no lea de nuevo los csv cada vez que movemos algún filtro en la página (ganamos en velocidad)
 def load_data():
    
    
-    # --- Si estamos en Streamlit Cloud y los CSV no están, los sacamos de los ZIP ---
-    if (not os.path.exists("parte_1.csv")) and os.path.exists("parte_1.zip"):
-        with zipfile.ZipFile("parte_1.zip", "r") as z:
-            z.extractall(".")  # extrae en la carpeta del proyecto
-
-    if (not os.path.exists("parte_2.csv")) and os.path.exists("parte_2.zip"):
-        with zipfile.ZipFile("parte_2.zip", "r") as z:
-            z.extractall(".")
+    ensure_csv_from_zip("parte_1.zip", "parte_1.csv")
+    ensure_csv_from_zip("parte_2.zip", "parte_2.csv")
         
     df1 = pd.read_csv("parte_1.csv", low_memory=False)
     df2 = pd.read_csv("parte_2.csv", low_memory=False)
